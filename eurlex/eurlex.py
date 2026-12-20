@@ -1011,20 +1011,20 @@ class Eurlex:
                             records[index]["celex"] = celex.group(1)
                         except:
                             pass
-                        try:
-                            curia_docs = requests.get(records[index]["link"])
-                        except:
-                            if __name__ == "__main__":
-                                print(
-                                    f"There was an error retrieving the document: {index}"
-                                )
-                        try:
-                            curia_html = BeautifulSoup(curia_docs.text, "html.parser")
-                            records[index]["case_text"] = curia_html.find(
-                                "div", attrs={"id": "TexteOnly"}, recursive=True
-                            ).text
-                        except:
-                            pass
+                    link = records[index].get("link")
+                    if not link:
+                        continue
+                    try:
+                        document = requests.get(link)
+                        document.raise_for_status()
+                    except requests.RequestException:
+                        if __name__ == "__main__":
+                            print(f"There was an error retrieving the document: {index}")
+                        continue
+                    html = BeautifulSoup(document.text, "html.parser")
+                    case_text = html.find("div", id="TexteOnly")
+                    if case_text is not None:
+                        records[index]["case_text"] = case_text.text
             multiple_lists[u] = records
         return multiple_lists
 
