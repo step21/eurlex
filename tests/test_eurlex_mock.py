@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, mock_open, patch
 
 import pandas as pd
 import pytest
+from requests import HTTPError, Response
 
 from eurlex.eurlex import Eurlex
 
@@ -310,10 +311,9 @@ def test_get_data_celex_number_converted_to_url(mock_get, eur):
 # --- download_xml tests (mock requests) ---
 
 
-@patch("builtins.open", mock_open())
 @patch("eurlex.eurlex.requests.get")
 @patch("eurlex.eurlex.requests.head")
-def test_download_xml_object(mock_head, mock_get, eur):
+def test_download_xml_object(mock_head, mock_get, eur, tmp_path):
     mock_head_resp = MagicMock()
     mock_head_resp.status_code = 200
     mock_head_resp.url = "http://publications.europa.eu/resource/cellar/redirected"
@@ -323,11 +323,14 @@ def test_download_xml_object(mock_head, mock_get, eur):
     mock_get_resp.content = b"<xml>object notice content</xml>"
     mock_get.return_value = mock_get_resp
 
+    filename = tmp_path / "notice.xml"
     result = eur.download_xml(
         "http://publications.europa.eu/resource/cellar/abc123",
         notice="object",
+        filename=filename,
     )
     assert "object" in result
+    assert filename.read_bytes() == mock_get_resp.content
 
 
 @patch("builtins.open", mock_open())
@@ -377,6 +380,22 @@ def test_download_xml_head_fails(mock_head, eur):
             "http://publications.europa.eu/resource/cellar/abc123",
             notice="object",
         )
+
+
+@patch("eurlex.eurlex.requests.get")
+@patch("eurlex.eurlex.requests.head")
+def test_download_xml_get_error_preserves_file(mock_head, mock_get, eur, tmp_path):
+    mock_head.return_value.status_code = 200
+    response = Response()
+    response.status_code = 503
+    mock_get.return_value = response
+    filename = tmp_path / "notice.xml"
+    filename.write_bytes(b"<notice/>")
+
+    with pytest.raises(HTTPError, match="503"):
+        eur.download_xml("32016R0679", notice="object", filename=filename)
+
+    assert filename.read_bytes() == b"<notice/>"
 
 
 def test_download_xml_invalid_notice(eur):

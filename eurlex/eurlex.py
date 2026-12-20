@@ -541,7 +541,7 @@ class Eurlex:
             The type of notice to download. Can be one of "tree", "branch", "object"
         Default: "object"
         filename: str
-            The filename to save the XML notice to. If not supplied, the filename will be the CELEX number
+            The destination path. Defaults to the basename of the URL or the CELEX number.
         Default: None
         languages: list
             A list of languages to download the notice in. If the notice is not available in the language, it will be skipped.
@@ -564,7 +564,8 @@ class Eurlex:
         >>> eur.download_xml("32014R0001", notice="branch")
         """
         assert url, "URL has to be specified"
-        filename = os.path.basename(url)
+        if filename is None:
+            filename = os.path.basename(url)
         assert notice, "Notice type has to be specified"
         assert (
             notice in self.notice_type
@@ -611,7 +612,9 @@ class Eurlex:
         assert head.status_code == 200, "The http request was unsuccessful {}".format(
             head.status_code
         )
-        file_content = requests.get(head.url).content
+        response = requests.get(head.url)
+        response.raise_for_status()
+        file_content = response.content
         with open(filename, mode) as writer:
             writer.write(file_content)
         return str(
