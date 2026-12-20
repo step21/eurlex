@@ -997,7 +997,7 @@ class Eurlex:
                             pass
                         try:
                             ecli = re.search(
-                                r"^.+?(ECLI\:EU\:\w\:[0-9]{4}:[0-9]).*?$",
+                                r"^.+?(ECLI\:EU\:\w\:[0-9]{4}:[0-9]+).*?$",
                                 records[index]["case_info"],
                             )
                             records[index]["ecli"] = ecli.group(1)
