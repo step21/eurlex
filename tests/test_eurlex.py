@@ -262,6 +262,13 @@ def test_get_data_pdf(eurlex_inst):
 """Test extraction of ids"""
 
 
+def test_get_data_ai_act_proposal_and_annexes(eurlex_inst):
+    text = eurlex_inst.get_data("52021PC0206", "text", include_breaks=True)
+    proposal, annexes = text.split("---documentbreak---")
+    assert "EXPLANATORY MEMORANDUM" in proposal
+    assert "ARTIFICIAL INTELLIGENCE TECHNIQUES AND APPROACHES" in annexes
+
+
 def test_get_data_ids(eurlex_inst):
     d = eurlex_inst.get_data(
         "http://publications.europa.eu/resource/cellar/7979a0c9-5699-4b63-b48d-13d8f1a6cc22",

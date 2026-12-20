@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, mock_open, patch
 
 import pandas as pd
 import pytest
-from requests import HTTPError, Response
+from requests import ConnectionError, HTTPError, RequestException, Response
 
 from eurlex.eurlex import Eurlex
 
@@ -258,25 +258,74 @@ def test_get_data_text_pdf(mock_get, eur):
     assert "PDF extracted text" in d
 
 
+@patch("eurlex.eurlex.requests.get", side_effect=ConnectionError("offline"))
+def test_get_data_text_propagates_connection_error(mock_get, eur):
+    with pytest.raises(ConnectionError, match="offline"):
+        eur.get_data("52021PC0206", "text")
+
+
 @patch("eurlex.eurlex.requests.get")
-def test_get_data_text_300_multiple_links(mock_get, eur):
-    first_response = MagicMock()
-    first_response.status_code = 300
-    first_response.content = (
-        b'<html><body><a href="http://example.org/doc1">doc1</a></body></html>'
+@pytest.mark.parametrize(
+    ("include_breaks", "expected"),
+    [
+        (False, "Main text\n\nAnnexes"),
+        (True, "Main text---pagebreak------documentbreak---Annexes---pagebreak---"),
+    ],
+)
+def test_get_data_text_300_multiple_links(mock_get, eur, include_breaks, expected):
+    original_url = "https://publications.europa.eu/resource/celex/52021PC0206"
+    choices = MagicMock(
+        status_code=300,
+        url="https://publications.europa.eu/resource/cellar/manifestation",
+        content=(
+            b'<a href="https://publications.europa.eu/DOC_1">Proposal</a>'
+            b'<a href="manifestation/DOC_3">Annexes</a>'
+        ),
     )
-
-    second_response = MagicMock()
-    second_response.status_code = 200
-    second_response.headers = {"Content-Type": "text/html"}
-    second_response.content = b"<html><body>Document text</body></html>"
-
-    mock_get.side_effect = [first_response, second_response]
-    d = eur.get_data(
-        "http://publications.europa.eu/resource/cellar/abc123",
-        "text",
+    headers = {"Content-Type": "application/xhtml+xml"}
+    proposal = MagicMock(
+        status_code=200, headers=headers, content=b"<body>Main text</body>"
     )
-    assert isinstance(d, str)
+    annexes = MagicMock(status_code=200, headers=headers, content=b"<body>Annexes</body>")
+    mock_get.side_effect = [choices, proposal, annexes]
+
+    assert eur.get_data(original_url, "text", include_breaks=include_breaks) == expected
+    assert [entry.args[0] for entry in mock_get.call_args_list] == [
+        original_url,
+        "https://publications.europa.eu/DOC_1",
+        "https://publications.europa.eu/resource/cellar/manifestation/DOC_3",
+    ]
+
+
+@patch("eurlex.eurlex.requests.get")
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (ConnectionError("offline"), RequestException),
+        (MagicMock(status_code=503), HTTPError),
+        (MagicMock(status_code=300), HTTPError),
+        (
+            MagicMock(status_code=200, headers={"Content-Type": "application/msword"}),
+            ValueError,
+        ),
+    ],
+)
+def test_get_data_text_300_reports_failed_part(mock_get, eur, failure, error):
+    original_url = "https://publications.europa.eu/resource/celex/52021PC0206"
+    choices = MagicMock(
+        status_code=300,
+        url=original_url,
+        content=b'<a href="/DOC_1">Proposal</a><a href="/DOC_3">Annexes</a>',
+    )
+    proposal = MagicMock(
+        status_code=200,
+        headers={"Content-Type": "text/html"},
+        content=b"<body>Main text</body>",
+    )
+    mock_get.side_effect = [choices, proposal, failure]
+
+    with pytest.raises(error, match="https://publications.europa.eu/DOC_3"):
+        eur.get_data(original_url, "text")
 
 
 @patch("eurlex.eurlex.requests.get")

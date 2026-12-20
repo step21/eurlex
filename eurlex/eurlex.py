@@ -6,6 +6,7 @@ import os
 import re
 from io import BytesIO
 from typing import Literal, get_args
+from urllib.parse import urljoin
 
 import pandas as pd
 import requests
@@ -647,7 +648,8 @@ class Eurlex:
             A list of the prefered languages, from most preferred to least preferred. Currently, the code does not check whether the languages are named correctly or exist.
             Default: ["en", "fr", "de"]
         include_breaks
-            Whether or not to insert page breaks into text.
+            Whether to keep page and document break markers in text. Otherwise,
+            multipart text is joined with blank lines.
             Default: False
         extract_caselaw_metadata
             For the title, tries to break it down into case name, parties and case number.
@@ -655,6 +657,12 @@ class Eurlex:
         Returns
         -------
             out: The relevant response as str
+        Raises
+        ------
+        requests.RequestException
+            A text request failed or a multipart document returned an unexpected status.
+        ValueError
+            A multipart response contains no links or a document part cannot be parsed.
         Examples
         --------
         >>> from eurlex import Eurlex
@@ -764,19 +772,15 @@ class Eurlex:
 
         elif data_type == "text":
             out = ""
-            try:
-                if __name__ == "__main__":
-                    print("Getting text data...")
-                response = requests.get(
-                    url,
-                    headers={
-                        "Accept-Language": language_header,
-                        "Content-Language": language_header,
-                        "Accept": "text/html, text/html;type=simplified, text/plain, application/xhtml+xml, application/xhtml+xml;type=simplified, application/pdf, application/pdf;type=pdf1x, application/pdf;type=pdfa1a, application/pdf;type=pdfx, application/pdf;type=pdfa1b, application/msword",
-                    },
-                )
-            except Exception as e:
-                print("There was an error during gathering data: {}", e)
+            if __name__ == "__main__":
+                print("Getting text data...")
+            text_headers = {
+                "Accept-Language": language_header,
+                "Content-Language": language_header,
+                "Accept": "text/html, text/html;type=simplified, text/plain, application/xhtml+xml, application/xhtml+xml;type=simplified, application/pdf, application/pdf;type=pdf1x, application/pdf;type=pdfa1a, application/pdf;type=pdfx, application/pdf;type=pdfa1b, application/msword",
+            }
+            timeout = (5, 30)
+            response = requests.get(url, headers=text_headers, timeout=timeout)
 
             if response.status_code == 200:
                 if __name__ == "__main__":
@@ -785,34 +789,43 @@ class Eurlex:
 
             elif response.status_code == 300:
                 html = BeautifulSoup(response.content, "html.parser")
-                links_html = html.find_all("a", href=True)
-                links = []
-                for link in links_html:
-                    links.append(link["href"])
-                if __name__ == "__main__":
-                    print("Found multiple links: {}", links)
-                multiout = ""
-                for link in links:
-                    multiresponse = requests.get(
-                        url,
-                        headers={
-                            "Accept-Language": language_header,
-                            "Content-Language": language_header,
-                            "Accept": "text/html, text/html;type=simplified, text/plain, application/xhtml+xml, application/xhtml+xml;type=simplified, application/pdf, application/pdf;type=pdf1x, application/pdf;type=pdfa1a, application/pdf;type=pdfx, application/pdf;type=pdfa1b, application/msword",
-                        },
+                links = [
+                    tag["href"].strip()
+                    for tag in html.find_all("a", href=True)
+                    if tag["href"].strip()
+                ]
+                if not links:
+                    raise ValueError(
+                        f"No document links in Cellar response from {response.url}"
                     )
-                    if multiresponse.status_code == 200:
-                        if __name__ == "__main__":
-                            print(str(multiresponse.status_code))
-                            print(multiresponse.text)
-                        multiout += (
-                            self.read_data(multiresponse) + "---documentbreak---"
+                parts = []
+                for link in links:
+                    part_url = urljoin(response.url, link)
+                    try:
+                        part = requests.get(
+                            part_url, headers=text_headers, timeout=timeout
                         )
-                    else:
-                        multiout += "NaN"
-                if __name__ == "__main__":
-                    print(multiout)
-                out = multiout  # TODO stringify?
+                    except requests.RequestException as exc:
+                        raise requests.RequestException(
+                            f"Could not fetch document part {part_url}: {exc}"
+                        ) from exc
+                    if part.status_code != 200:
+                        raise requests.HTTPError(
+                            f"Document part {part_url} returned HTTP {part.status_code}",
+                            response=part,
+                        )
+                    try:
+                        text = self.read_data(part, strict=True)
+                    except Exception as exc:
+                        raise ValueError(
+                            f"Could not parse document part {part_url}: {exc}"
+                        ) from exc
+                    plain_text = text.replace("---pagebreak---", "").strip()
+                    if not plain_text:
+                        raise ValueError(f"Document part {part_url} contains no text")
+                    parts.append(text if include_breaks else plain_text)
+                separator = "---documentbreak---" if include_breaks else "\n\n"
+                return separator.join(parts)
             elif response.status_code == 406:
                 out += "NaN" + str(
                     response.status_code
@@ -879,12 +892,13 @@ class Eurlex:
             return 1
 
     # Reads response data and processes it to get the text, based on the content type
-    def read_data(self, response):
+    def read_data(self, response, *, strict=False):
         """This function takes a response object, and returns text as a string. This text is parsed from a html, or a pdf. MS Word is not supported for now.
         (the doc test currently only tests this function indirectly, as it is called from get_data(), but for testing it separately in doctest quite some things would have to be changed)
         Parameters
         ----------
             response: A repsonse object that was returned from a previous request for data of type text from the EU Cellar repository
+            strict: Raise ValueError for unsupported content types.
         Returns
         -------
             ret:
@@ -895,7 +909,7 @@ class Eurlex:
         >>> eur.get_data("32016R0679", type="text")
         """
         # check content type to be html?
-        content_type = response.headers.get("Content-Type")
+        content_type = response.headers.get("Content-Type", "")
         if "text/html" in content_type or "application/xhtml" in content_type:
             html = BeautifulSoup(response.content, "html.parser")
             ret = html.find("body").get_text()
@@ -903,6 +917,10 @@ class Eurlex:
         elif "application/pdf" in content_type:
             text = extract_text(BytesIO(response.content))
             return text + "---pagebreak---"
+        elif strict and "text/plain" in content_type:
+            return response.text
+        elif strict:
+            raise ValueError(f"Unsupported content type: {content_type}")
         elif "application/msword" in content_type:
             # would probably use python-docx to implement this
             ret = "The Word format is not suppported at present"
