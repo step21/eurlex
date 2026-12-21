@@ -1,13 +1,6 @@
-import os
-
 import pytest
-from pyparsing.helpers import Dict
 
-import eurlex
-from eurlex import __version__
 from eurlex.eurlex import Eurlex
-
-pytestmark = pytest.mark.integration
 
 limit = 10
 
@@ -103,15 +96,12 @@ def test_make_query_ag_opinion(eurlex_inst):
     assert "OPIN_AG" in query
 
 
-def test_make_query_manual_failure(eurlex_inst):
-
-    with pytest.raises(Exception):
-        query = eurlex_inst.make_query(resource_type="manual")
-
-    # assert len(query) > 100
+def test_make_query_manual_requires_type(eurlex_inst):
+    with pytest.raises(AssertionError):
+        eurlex_inst.make_query(resource_type="manual")
 
 
-def test_make_query_manual_failure(eurlex_inst):
+def test_make_query_manual_with_type(eurlex_inst):
     query = eurlex_inst.make_query(
         resource_type="manual",
         manual_type="JUDG",
@@ -141,7 +131,7 @@ def test_make_query_directive_options(eurlex_inst):
     assert "PREFIX" in query
 
 
-def test_make_query_sector(eurlex_inst):
+def test_make_query_with_directory(eurlex_inst):
     query = eurlex_inst.make_query(
         resource_type="directive",
         include_directory=True,
@@ -178,6 +168,7 @@ def test_make_query_national_implementation(eurlex_inst):
     assert "MEAS_NATION_IMPL" in query
 
 
+@pytest.mark.integration
 def test_query_eurlex(some_query):
     # query, endpoint
     eur = Eurlex()
@@ -185,23 +176,19 @@ def test_query_eurlex(some_query):
     assert len(q) == 10
 
 
-# eur.download_xml("http://publications.europa.eu/resource/celex/32016R0679", notice="object", filename="test.xml")
-#       >>> eur.download_xml("32016R0679", notice="object", filename="test.xml")
-# 21         >>> eur.download_xml("32014R0001", notice="tree")
-# 22         >>> eur.download_xml("32014R0001", notice="branch")
-def test_download_xml(eurlex_inst):
-    x = eurlex_inst.download_xml(
+@pytest.mark.integration
+def test_download_xml_for_celex_path(eurlex_inst, tmp_path):
+    filename = tmp_path / "notice.xml"
+    result = eurlex_inst.download_xml(
         "http://publications.europa.eu/resource/celex/32016R0679",
         notice="object",
-        filename="test.xml",
+        filename=filename,
     )
-    # x = eurlex_inst.download_xml("http://publications.europa.eu/resource/celex/32016R0679", notice = "tree" filename = "test.xml")
-    # x = eurlex_inst.download_xml("http://publications.europa.eu/resource/celex/32016R0679", notice = "branch" filename = "test.xml")
-
-    # url, notice, filename, languages, mode
-    assert "xml" in x
+    assert "xml" in result
+    assert filename.is_file()
 
 
+@pytest.mark.integration
 def test_get_data(eurlex_inst):
     # url, data_type, notice, languages, include_breaks
     d = eurlex_inst.get_data("61962CJ0026", data_type="text")
@@ -212,6 +199,7 @@ def test_get_data(eurlex_inst):
 """Test extraction of metadata where extraction should work"""
 
 
+@pytest.mark.integration
 def test_get_data_extract_succeed(eurlex_inst):
     d = eurlex_inst.get_data(
         "http://publications.europa.eu/resource/cellar/7979a0c9-5699-4b63-b48d-13d8f1a6cc22",
@@ -225,6 +213,7 @@ def test_get_data_extract_succeed(eurlex_inst):
 """Test data extraction where it is expected to fail"""
 
 
+@pytest.mark.integration
 def test_get_data_extract_fail(eurlex_inst):
     d = eurlex_inst.get_data(
         "http://publications.europa.eu/resource/cellar/a01cca15-ed79-4ea3-bd7a-5f3aa57cbcda",
@@ -239,6 +228,7 @@ def test_get_data_extract_fail(eurlex_inst):
 """Testing getting the title without metadata extraction"""
 
 
+@pytest.mark.integration
 def test_get_data_no_extract(eurlex_inst):
     d = eurlex_inst.get_data(
         "http://publications.europa.eu/resource/cellar/7979a0c9-5699-4b63-b48d-13d8f1a6cc22",
@@ -250,6 +240,7 @@ def test_get_data_no_extract(eurlex_inst):
     assert d["case_number"] == "NaN"
 
 
+@pytest.mark.integration
 def test_get_data_pdf(eurlex_inst):
     d = eurlex_inst.get_data(
         "http://publications.europa.eu/resource/cellar/2ec360b3-e242-46db-9d5a-482d6f93dc12",
@@ -262,6 +253,7 @@ def test_get_data_pdf(eurlex_inst):
 """Test extraction of ids"""
 
 
+@pytest.mark.integration
 def test_get_data_ai_act_proposal_and_annexes(eurlex_inst):
     text = eurlex_inst.get_data("52021PC0206", "text", include_breaks=True)
     proposal, annexes = text.split("---documentbreak---")
@@ -269,6 +261,7 @@ def test_get_data_ai_act_proposal_and_annexes(eurlex_inst):
     assert "ARTIFICIAL INTELLIGENCE TECHNIQUES AND APPROACHES" in annexes
 
 
+@pytest.mark.integration
 def test_get_data_ids(eurlex_inst):
     d = eurlex_inst.get_data(
         "http://publications.europa.eu/resource/cellar/7979a0c9-5699-4b63-b48d-13d8f1a6cc22",
@@ -278,39 +271,29 @@ def test_get_data_ids(eurlex_inst):
     assert len(d) > 1
 
 
-def test_download_xml(eurlex_inst):
-    f = eurlex_inst.download_xml(
+@pytest.mark.integration
+@pytest.mark.parametrize("notice", ["branch", "tree"])
+def test_download_xml_for_cellar_notice(eurlex_inst, tmp_path, notice):
+    filename = tmp_path / "notice.xml"
+    result = eurlex_inst.download_xml(
         "http://publications.europa.eu/resource/cellar/7979a0c9-5699-4b63-b48d-13d8f1a6cc22",
-        notice="branch",
-        filename="text.xml",
+        notice=notice,
+        filename=filename,
     )
-    assert f
-    assert "branch" in f
-    assert os.path.isfile("test.xml")
+    assert notice in result
+    assert filename.is_file()
 
 
-def test_download_xml(eurlex_inst):
-    f = eurlex_inst.download_xml(
-        "http://publications.europa.eu/resource/cellar/7979a0c9-5699-4b63-b48d-13d8f1a6cc22",
-        notice="tree",
-        filename="test.xml",
-    )
-    assert f
-    assert "tree" in f
-    assert os.path.isfile("test.xml")
-
-
-def test_download_xml(eurlex_inst):
-    f = eurlex_inst.download_xml(
-        "http://publications.europa.eu/resource/cellar/7979a0c9-5699-4b63-b48d-13d8f1a6cc22",
+@pytest.mark.integration
+def test_download_xml_uses_cellar_basename(eurlex_inst, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    cellar_id = "7979a0c9-5699-4b63-b48d-13d8f1a6cc22"
+    result = eurlex_inst.download_xml(
+        f"http://publications.europa.eu/resource/cellar/{cellar_id}",
         notice="object",
     )
-    filename = os.path.basename(
-        "http://publications.europa.eu/resource/cellar/7979a0c9-5699-4b63-b48d-13d8f1a6cc22"
-    )
-    assert f
-    assert "object" in f
-    assert os.path.isfile(filename)
+    assert "object" in result
+    assert (tmp_path / cellar_id).is_file()
 
 
 # There was an error during data (text) acquisition at position index: 4928, resource: http://publications.europa.eu/resource/cellar/2ec360b3-e242-46db-9d5a-482d6f93dc12, error: Unsupported input type: <class 'bytes'>
