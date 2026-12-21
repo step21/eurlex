@@ -660,7 +660,7 @@ class Eurlex:
         Raises
         ------
         requests.RequestException
-            A text request failed or a multipart document returned an unexpected status.
+            A title or text request failed, or a multipart document returned an unexpected status.
         ValueError
             A multipart response contains no links or a document part cannot be parsed.
         Examples
@@ -714,23 +714,15 @@ class Eurlex:
 
         if data_type == "title":
             out = ""  # should be dict but then should be changed in whole function
-            try:
-                if __name__ == "__main__":
-                    print("Getting title data...")
-                response = requests.get(
-                    url,
-                    headers={
-                        "Accept-Language": language_header,
-                        "Accept": "application/xml; notice=object",
-                    },
-                )
-            except Exception as e:
-                print("There was an error during data retrieval: {}", e)
-                out = {
-                    "title": str(response.status_code),
-                    "parties": str(response.status_code),
-                    "case_number": str(response.status_code),
-                }
+            if __name__ == "__main__":
+                print("Getting title data...")
+            response = requests.get(
+                url,
+                headers={
+                    "Accept-Language": language_header,
+                    "Accept": "application/xml; notice=object",
+                },
+            )
             if response.status_code == 200:
                 html = BeautifulSoup(response.text, "xml")
                 out = str(html.find("EXPRESSION_TITLE").get_text())

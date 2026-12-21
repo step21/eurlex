@@ -259,9 +259,10 @@ def test_get_data_text_pdf(mock_get, eur):
 
 
 @patch("eurlex.eurlex.requests.get", side_effect=ConnectionError("offline"))
-def test_get_data_text_propagates_connection_error(mock_get, eur):
+@pytest.mark.parametrize("data_type", ["title", "text"])
+def test_get_data_propagates_connection_error(mock_get, eur, data_type):
     with pytest.raises(ConnectionError, match="offline"):
-        eur.get_data("52021PC0206", "text")
+        eur.get_data("52021PC0206", data_type)
 
 
 @patch("eurlex.eurlex.requests.get")
