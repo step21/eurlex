@@ -1,3 +1,16 @@
+# v0.3.1
+
+## Fixed
+
+- XML notice downloads honor the supplied filename and raise on HTTP errors before opening the destination file.
+- Multipart Cellar responses are fetched in the listed order, so text retrieval includes both the main document and its annexes. A failed part raises an error with its URL.
+- Title and text requests propagate connection failures to the caller.
+- CURIA records keep their own case text and preserve the full numeric suffix of ECLI identifiers.
+
+## Changed
+
+- Offline tests run on pull requests, with a separate live Cellar workflow for contributors and manual runs. CI retains the Python 3.12 coverage report as a workflow artifact.
+- Releases smoke-test the installed wheel before uploading the built distributions through PyPI Trusted Publishing.
 
 # 2022-09-14
 
